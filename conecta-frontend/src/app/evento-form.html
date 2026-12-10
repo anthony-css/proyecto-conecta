@@ -55,6 +55,28 @@
       @if (form.hasError('horario')) { <p class="wide field-error">La hora de fin debe ser posterior a la de inicio.</p> }
       <label>Ubicación <input formControlName="ubicacion" maxlength="150" required></label>
       <label>Dirección (opcional) <input formControlName="direccion" maxlength="200"></label>
+      <div class="wide location-picker">
+        <div class="location-picker-heading">
+          <div>
+            <strong>Ubicación en el mapa</strong>
+            <p>Selecciona el punto del evento. También puedes arrastrar el marcador.</p>
+          </div>
+        @if (!lectura() && (form.controls.latitud.value || form.controls.longitud.value)) {
+            <button type="button" class="secondary" (click)="limpiarCoordenadas()">Quitar punto</button>
+          }
+        </div>
+        <div #mapaUbicacion class="location-map" [attr.aria-readonly]="lectura()" role="application" aria-label="Mapa para seleccionar la ubicación del evento"></div>
+        @if (mapaError()) { <p class="field-error" role="status">{{ mapaError() }}</p> }
+        <p class="location-map-hint">Haz clic en el mapa para marcar el lugar o escribe las coordenadas.</p>
+      </div>
+      <label>Latitud (opcional)
+        <input type="number" formControlName="latitud" min="-90" max="90" step="0.0000001" inputmode="decimal" placeholder="-12.0464000" (input)="actualizarMapaDesdeCampos()">
+      </label>
+      <label>Longitud (opcional)
+        <input type="number" formControlName="longitud" min="-180" max="180" step="0.0000001" inputmode="decimal" placeholder="-77.0428000" (input)="actualizarMapaDesdeCampos()">
+      </label>
+      @if (form.controls.latitud.invalid) { <p class="field-error">La latitud debe estar entre −90 y 90 y admitir hasta 7 decimales.</p> }
+      @if (form.controls.longitud.invalid) { <p class="field-error">La longitud debe estar entre −180 y 180 y admitir hasta 7 decimales.</p> }
     </fieldset>
 
       </div>

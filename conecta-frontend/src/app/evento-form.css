@@ -18,6 +18,40 @@
   background: var(--con-bg);
   border-radius: 0.6rem;
 }
+.location-picker {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.location-picker-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.location-picker-heading p, .location-map-hint {
+  margin: 0.25rem 0 0;
+  color: var(--con-muted);
+  font-size: 0.9rem;
+}
+.location-picker .secondary {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--con-border);
+  background: var(--con-surface);
+  color: var(--con-ink);
+}
+.location-picker .secondary:hover { background: var(--con-bg); }
+.location-map {
+  width: 100%;
+  height: clamp(15rem, 38vw, 22rem);
+  overflow: hidden;
+  border: 1px solid var(--con-border);
+  border-radius: 0.65rem;
+  background: #e8edf0;
+  z-index: 0;
+}
+.location-picker .field-error { margin: 0; }
 @media (min-width: 64rem) {
   .editor-grid { grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr); }
 }
