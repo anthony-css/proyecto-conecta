@@ -1,6 +1,6 @@
 import { LucideArrowLeft } from '@lucide/angular';
 import { HttpErrorResponse } from '@angular/common/http';
-import { AfterViewInit, Component, DestroyRef, ElementRef, inject, OnDestroy, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, effect, inject, OnDestroy, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -40,7 +40,7 @@ function coordenadasCompletas(form: AbstractControl) {
   templateUrl: './evento-form.html',
   styleUrl: './evento-form.css',
 })
-export class EventoForm implements AfterViewInit, OnDestroy {
+export class EventoForm implements OnDestroy {
   private readonly api = inject(CatalogoApi);
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
@@ -80,11 +80,10 @@ export class EventoForm implements AfterViewInit, OnDestroy {
   }, { validators: [horarioValido, coordenadasCompletas] });
 
   constructor() {
+    effect(() => {
+      if (this.mapaElement()) void this.inicializarMapa();
+    });
     this.cargar();
-  }
-
-  ngAfterViewInit(): void {
-    void this.inicializarMapa();
   }
 
   ngOnDestroy(): void {
