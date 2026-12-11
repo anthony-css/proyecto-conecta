@@ -85,7 +85,7 @@
             <ul class="location-results" aria-label="Resultados de búsqueda de lugares">
               @for (lugar of resultadosLugar(); track lugar.place_id) {
                 <li>
-                  <button type="button" class="location-result"
+                  <button type="button" class="secondary location-result"
                     [attr.aria-label]="'Seleccionar ' + lugar.display_name"
                     (click)="seleccionarLugar(lugar)">
                     <strong>{{ lugar.name }}</strong>
