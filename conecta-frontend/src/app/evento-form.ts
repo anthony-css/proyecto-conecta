@@ -35,6 +35,15 @@ function coordenadasCompletas(form: AbstractControl) {
     ? { coordenadasIncompletas: true } : null;
 }
 
+interface ResultadoLugar {
+  place_id: number;
+  lat: string;
+  lon: string;
+  name: string;
+  display_name: string;
+  address?: Record<string, string>;
+}
+
 @Component({
   imports: [ReactiveFormsModule, RouterLink, LucideArrowLeft, FichaEvento],
   templateUrl: './evento-form.html',
@@ -56,10 +65,18 @@ export class EventoForm implements OnDestroy {
   protected readonly imagenRota = signal('');
   protected readonly mapaElement = viewChild<ElementRef<HTMLDivElement>>('mapaUbicacion');
   protected readonly mapaError = signal('');
+  protected readonly busquedaLugar = signal('');
+  protected readonly resultadosLugar = signal<ResultadoLugar[]>([]);
+  protected readonly buscandoLugar = signal(false);
+  protected readonly errorBusquedaLugar = signal('');
+  protected readonly lugarSeleccionado = signal<ResultadoLugar | null>(null);
+  protected readonly avisoPuntoManual = signal(false);
   private mapa: any = null;
   private marcador: any = null;
   private leaflet: any = null;
   private mapaInicializado = false;
+  private ultimaBusquedaLugar = 0;
+  private peticionBusquedaLugar: AbortController | null = null;
   protected readonly form = inject(FormBuilder).nonNullable.group({
     titulo: ['', [Validators.required, Validators.maxLength(120)]],
     descripcion: ['', Validators.required],
@@ -87,6 +104,7 @@ export class EventoForm implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.peticionBusquedaLugar?.abort();
     this.mapa?.remove();
     this.mapa = null;
   }
@@ -100,6 +118,14 @@ export class EventoForm implements OnDestroy {
     this.carga.set(true);
     this.listo.set(false);
     this.error.set('');
+    this.peticionBusquedaLugar?.abort();
+    this.peticionBusquedaLugar = null;
+    this.buscandoLugar.set(false);
+    this.busquedaLugar.set('');
+    this.resultadosLugar.set([]);
+    this.errorBusquedaLugar.set('');
+    this.lugarSeleccionado.set(null);
+    this.avisoPuntoManual.set(false);
     forkJoin({
       categorias: this.api.categorias(),
       evento: this.id === null ? of(null) : this.api.evento(this.id),
@@ -163,10 +189,15 @@ export class EventoForm implements OnDestroy {
         boxZoom: !this.lectura(),
         keyboard: !this.lectura(),
       }).setView(centro, 13);
-      leaflet.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      const mosaicos = leaflet.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxZoom: 19,
-      }).addTo(this.mapa);
+      });
+      mosaicos.on('tileerror', () => this.mapaError.set(
+        'No se pudieron cargar las imágenes del mapa. Revisa la conexión y podrás ingresar las coordenadas manualmente.',
+      ));
+      mosaicos.on('tileload', () => this.mapaError.set(''));
+      mosaicos.addTo(this.mapa);
       if (!this.lectura()) {
         this.mapa.on('click', (evento: any) => this.seleccionarCoordenada(evento.latlng.lat, evento.latlng.lng));
       }
@@ -175,6 +206,88 @@ export class EventoForm implements OnDestroy {
     } catch {
       this.mapaError.set('No se pudo cargar el mapa. Puedes ingresar las coordenadas manualmente.');
     }
+  }
+
+  protected async buscarLugar(): Promise<void> {
+    const consulta = this.busquedaLugar().trim();
+    if (consulta.length < 3 || this.buscandoLugar()) return;
+
+    this.peticionBusquedaLugar?.abort();
+    const peticion = new AbortController();
+    this.peticionBusquedaLugar = peticion;
+    this.buscandoLugar.set(true);
+    this.errorBusquedaLugar.set('');
+    this.resultadosLugar.set([]);
+    try {
+      const espera = 1000 - (Date.now() - this.ultimaBusquedaLugar);
+      if (espera > 0) await new Promise((resolve) => window.setTimeout(resolve, espera));
+      if (peticion.signal.aborted) return;
+      this.ultimaBusquedaLugar = Date.now();
+      const parametros = new URLSearchParams({
+        q: consulta,
+        format: 'jsonv2',
+        addressdetails: '1',
+        limit: '5',
+      });
+      const respuesta = await fetch(`https://nominatim.openstreetmap.org/search?${parametros}`, {
+        headers: { 'Accept-Language': 'es' },
+        signal: peticion.signal,
+      });
+      if (!respuesta.ok) throw new Error('La búsqueda no está disponible.');
+      const lugares = await respuesta.json() as Array<Omit<ResultadoLugar, 'name'> & { name?: string }>;
+      if (peticion.signal.aborted) return;
+      this.resultadosLugar.set(lugares.map((lugar) => ({
+        ...lugar,
+        name: lugar.name?.trim() || lugar.display_name.split(',')[0],
+      })));
+      if (!lugares.length) this.errorBusquedaLugar.set('No encontré lugares con ese texto. Prueba con otra búsqueda.');
+    } catch (error) {
+      if (!peticion.signal.aborted) {
+        this.errorBusquedaLugar.set(error instanceof TypeError
+          ? 'No se pudo conectar con el servicio de búsqueda. Puedes marcar el punto en el mapa.'
+          : 'No se pudo realizar la búsqueda. Inténtalo de nuevo.');
+      }
+    } finally {
+      if (this.peticionBusquedaLugar === peticion) {
+        this.peticionBusquedaLugar = null;
+        this.buscandoLugar.set(false);
+      }
+    }
+  }
+
+  protected seleccionarLugar(lugar: ResultadoLugar): void {
+    const latitud = Number(lugar.lat);
+    const longitud = Number(lugar.lon);
+    if (!this.coordenadaValida(latitud, longitud)) return;
+    const ubicacion = (lugar.name || lugar.display_name.split(',')[0]).trim().slice(0, 150);
+    const direccion = this.direccionDeLugar(lugar).slice(0, 200);
+    this.form.controls.ubicacion.setValue(ubicacion);
+    this.form.controls.ubicacion.markAsDirty();
+    this.form.controls.direccion.setValue(direccion);
+    this.form.controls.direccion.markAsDirty();
+    this.seleccionarCoordenada(latitud, longitud, true);
+    this.lugarSeleccionado.set(lugar);
+    this.avisoPuntoManual.set(false);
+    this.resultadosLugar.set([]);
+  }
+
+  private direccionDeLugar(lugar: ResultadoLugar): string {
+    const datos = lugar.address ?? {};
+    const calle = datos['road'] || datos['pedestrian'] || datos['footway'] || datos['residential'] || datos['path'] || '';
+    const numero = datos['house_number'] || '';
+    const via = [calle, numero].filter(Boolean).join(' ');
+    const zona = datos['neighbourhood'] || datos['suburb'] || datos['city_district'] || datos['quarter'] || '';
+    const ciudad = datos['city'] || datos['town'] || datos['village'] || datos['municipality'] || '';
+    const region = datos['state'] || datos['region'] || '';
+    const partes = [via, zona, ciudad, region].filter((parte, indice, todas) => parte && todas.indexOf(parte) === indice);
+    return partes.join(', ') || lugar.display_name.split(',').slice(1).join(',').trim() || lugar.display_name;
+  }
+
+  protected cambiarBusquedaLugar(valor: string): void {
+    this.busquedaLugar.set(valor);
+    this.lugarSeleccionado.set(null);
+    this.resultadosLugar.set([]);
+    this.errorBusquedaLugar.set('');
   }
 
   private cargarLeaflet(): Promise<any> {
@@ -202,15 +315,21 @@ export class EventoForm implements OnDestroy {
   protected limpiarCoordenadas(): void {
     this.form.controls.latitud.setValue('');
     this.form.controls.longitud.setValue('');
+    this.lugarSeleccionado.set(null);
+    this.avisoPuntoManual.set(false);
     this.marcador?.remove();
     this.marcador = null;
   }
 
   protected actualizarMapaDesdeCampos(): void {
+    this.lugarSeleccionado.set(null);
+    this.avisoPuntoManual.set(true);
     this.actualizarMarcadorDesdeFormulario();
   }
 
-  private seleccionarCoordenada(latitud: number, longitud: number): void {
+  private seleccionarCoordenada(latitud: number, longitud: number, desdeBusqueda = false): void {
+    this.lugarSeleccionado.set(null);
+    this.avisoPuntoManual.set(!desdeBusqueda);
     this.form.controls.latitud.setValue(latitud.toFixed(7));
     this.form.controls.longitud.setValue(longitud.toFixed(7));
     this.form.controls.latitud.markAsDirty();
@@ -234,7 +353,7 @@ export class EventoForm implements OnDestroy {
       const punto = this.marcador?.getLatLng();
       if (punto) this.seleccionarCoordenada(punto.lat, punto.lng);
     });
-    if (centrar) this.mapa.setView(posicion, Math.max(this.mapa.getZoom(), 15));
+    if (centrar) this.mapa.setView(posicion, this.mapa.getZoom());
   }
 
   private coordenadaValida(latitud: number, longitud: number): boolean {

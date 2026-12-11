@@ -59,15 +59,49 @@
         <div class="location-picker-heading">
           <div>
             <strong>Ubicación en el mapa</strong>
-            <p>Selecciona el punto del evento. También puedes arrastrar el marcador.</p>
+            <p>Busca el lugar o selecciona el punto en el mapa. Puedes arrastrar el marcador para afinarlo.</p>
           </div>
         @if (!lectura() && (form.controls.latitud.value || form.controls.longitud.value)) {
             <button type="button" class="secondary" (click)="limpiarCoordenadas()">Quitar punto</button>
           }
         </div>
+        <div class="location-search">
+          <label for="buscar-lugar">Buscar lugar o dirección</label>
+          <div class="location-search-controls">
+            <input id="buscar-lugar" type="search" maxlength="200" autocomplete="off"
+              placeholder="Ej. Centro comunitario San Miguel, Lima"
+              [value]="busquedaLugar()"
+              (input)="cambiarBusquedaLugar($any($event.target).value)"
+              (keydown.enter)="$event.preventDefault(); buscarLugar()">
+            <button type="button" (click)="buscarLugar()"
+              [disabled]="buscandoLugar() || busquedaLugar().trim().length < 3">
+              {{ buscandoLugar() ? 'Buscando…' : 'Buscar' }}
+            </button>
+          </div>
+          <small>La búsqueda se realiza solo al pulsar «Buscar» (máximo una consulta por segundo). Sin autocompletado. <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">Política de búsqueda de OpenStreetMap</a>.</small>
+          @if (buscandoLugar()) { <p class="location-search-status" role="status">Buscando lugares…</p> }
+          @if (errorBusquedaLugar()) { <p class="field-error" role="status">{{ errorBusquedaLugar() }}</p> }
+          @if (resultadosLugar().length) {
+            <ul class="location-results" aria-label="Resultados de búsqueda de lugares">
+              @for (lugar of resultadosLugar(); track lugar.place_id) {
+                <li>
+                  <button type="button" class="location-result"
+                    [attr.aria-label]="'Seleccionar ' + lugar.display_name"
+                    (click)="seleccionarLugar(lugar)">
+                    <strong>{{ lugar.name }}</strong>
+                    <span>{{ lugar.display_name }}</span>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+          @if (lugarSeleccionado(); as lugar) {
+            <p class="location-search-status" role="status">Se completaron Ubicación, Dirección y coordenadas con «{{ lugar.name }}». Puedes editarlos antes de guardar.</p>
+          }
+        </div>
         <div #mapaUbicacion class="location-map" [attr.aria-readonly]="lectura()" role="application" aria-label="Mapa para seleccionar la ubicación del evento"></div>
         @if (mapaError()) { <p class="field-error" role="status">{{ mapaError() }}</p> }
-        <p class="location-map-hint">Haz clic en el mapa para marcar el lugar o escribe las coordenadas.</p>
+        <p class="location-map-hint">Al elegir un resultado se completan Ubicación, Dirección y coordenadas. Si ajustas el punto manualmente, revisa que los textos sigan coincidiendo.</p>
       </div>
       <label>Latitud (opcional)
         <input type="number" formControlName="latitud" min="-90" max="90" step="0.0000001" inputmode="decimal" placeholder="-12.0464000" (input)="actualizarMapaDesdeCampos()">
@@ -77,6 +111,12 @@
       </label>
       @if (form.controls.latitud.invalid) { <p class="field-error">La latitud debe estar entre −90 y 90 y admitir hasta 7 decimales.</p> }
       @if (form.controls.longitud.invalid) { <p class="field-error">La longitud debe estar entre −180 y 180 y admitir hasta 7 decimales.</p> }
+      @if (form.hasError('coordenadasIncompletas')) {
+        <p class="wide field-error" role="alert">Ingresa latitud y longitud juntas, o deja ambas vacías.</p>
+      }
+      @if (avisoPuntoManual()) {
+        <p class="wide location-search-status" role="status">El punto se ajustó manualmente. Verifica que Ubicación y Dirección describan ese lugar.</p>
+      }
     </fieldset>
 
       </div>
