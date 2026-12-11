@@ -101,7 +101,8 @@
         </div>
         <div #mapaUbicacion class="location-map" [attr.aria-readonly]="lectura()" role="application" aria-label="Mapa para seleccionar la ubicación del evento"></div>
         @if (mapaError()) { <p class="field-error" role="status">{{ mapaError() }}</p> }
-        <p class="location-map-hint">Al elegir un resultado se completan Ubicación, Dirección y coordenadas. Si ajustas el punto manualmente, revisa que los textos sigan coincidiendo.</p>
+        <p class="location-map-hint">Al elegir un resultado se completan Ubicación, Dirección y coordenadas. Al mover el punto, sugerimos una Dirección aproximada; Ubicación se mantiene como nombre del lugar.</p>
+        @if (estadoDireccionMapa()) { <p class="location-search-status" role="status">{{ estadoDireccionMapa() }}</p> }
       </div>
       <label>Latitud (opcional)
         <input type="number" formControlName="latitud" min="-90" max="90" step="0.0000001" inputmode="decimal" placeholder="-12.0464000" (input)="actualizarMapaDesdeCampos()">

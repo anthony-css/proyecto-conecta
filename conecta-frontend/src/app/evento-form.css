@@ -61,6 +61,8 @@
 .location-search-status, .location-search .field-error { margin: 0; }
 .location-results {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
   gap: 0.35rem;
   max-height: 13rem;
   overflow: auto;
@@ -73,7 +75,11 @@
 }
 .location-result {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
+  justify-content: stretch;
+  justify-items: stretch;
+  align-items: start;
   gap: 0.2rem;
   padding: 0.55rem 0.65rem;
   border: 1px solid transparent;
@@ -87,6 +93,8 @@
   color: var(--con-ink);
 }
 .location-result span {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--con-muted);
   font-size: 0.85rem;
   font-weight: 400;
