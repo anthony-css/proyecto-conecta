@@ -71,12 +71,15 @@ export class EventoForm implements OnDestroy {
   protected readonly errorBusquedaLugar = signal('');
   protected readonly lugarSeleccionado = signal<ResultadoLugar | null>(null);
   protected readonly avisoPuntoManual = signal(false);
+  protected readonly estadoDireccionMapa = signal('');
   private mapa: any = null;
   private marcador: any = null;
   private leaflet: any = null;
   private mapaInicializado = false;
-  private ultimaBusquedaLugar = 0;
+  private ultimaConsultaNominatim = 0;
+  private colaNominatim: Promise<void> = Promise.resolve();
   private peticionBusquedaLugar: AbortController | null = null;
+  private peticionDireccionMapa: AbortController | null = null;
   protected readonly form = inject(FormBuilder).nonNullable.group({
     titulo: ['', [Validators.required, Validators.maxLength(120)]],
     descripcion: ['', Validators.required],
@@ -105,6 +108,7 @@ export class EventoForm implements OnDestroy {
 
   ngOnDestroy(): void {
     this.peticionBusquedaLugar?.abort();
+    this.peticionDireccionMapa?.abort();
     this.mapa?.remove();
     this.mapa = null;
   }
@@ -120,7 +124,10 @@ export class EventoForm implements OnDestroy {
     this.error.set('');
     this.peticionBusquedaLugar?.abort();
     this.peticionBusquedaLugar = null;
+    this.peticionDireccionMapa?.abort();
+    this.peticionDireccionMapa = null;
     this.buscandoLugar.set(false);
+    this.estadoDireccionMapa.set('');
     this.busquedaLugar.set('');
     this.resultadosLugar.set([]);
     this.errorBusquedaLugar.set('');
@@ -219,10 +226,7 @@ export class EventoForm implements OnDestroy {
     this.errorBusquedaLugar.set('');
     this.resultadosLugar.set([]);
     try {
-      const espera = 1000 - (Date.now() - this.ultimaBusquedaLugar);
-      if (espera > 0) await new Promise((resolve) => window.setTimeout(resolve, espera));
-      if (peticion.signal.aborted) return;
-      this.ultimaBusquedaLugar = Date.now();
+      if (!await this.esperarTurnoNominatim(peticion.signal)) return;
       const parametros = new URLSearchParams({
         q: consulta,
         format: 'jsonv2',
@@ -269,6 +273,7 @@ export class EventoForm implements OnDestroy {
     this.seleccionarCoordenada(latitud, longitud, true);
     this.lugarSeleccionado.set(lugar);
     this.avisoPuntoManual.set(false);
+    this.estadoDireccionMapa.set('');
     this.resultadosLugar.set([]);
   }
 
@@ -282,6 +287,80 @@ export class EventoForm implements OnDestroy {
     const region = datos['state'] || datos['region'] || '';
     const partes = [via, zona, ciudad, region].filter((parte, indice, todas) => parte && todas.indexOf(parte) === indice);
     return partes.join(', ') || lugar.display_name.split(',').slice(1).join(',').trim() || lugar.display_name;
+  }
+
+  private esperarTurnoNominatim(signalPeticion: AbortSignal): Promise<boolean> {
+    const anterior = this.colaNominatim;
+    let liberar!: () => void;
+    const turno = new Promise<void>((resolve) => { liberar = resolve; });
+    this.colaNominatim = anterior.then(() => turno);
+    return (async () => {
+      await anterior;
+      const espera = Math.max(0, 1100 - (Date.now() - this.ultimaConsultaNominatim));
+      if (espera > 0) await new Promise((resolve) => window.setTimeout(resolve, espera));
+      if (signalPeticion.aborted) {
+        liberar();
+        return false;
+      }
+      this.ultimaConsultaNominatim = Date.now();
+      liberar();
+      return true;
+    })();
+  }
+
+  private async buscarDireccionDelPunto(latitud: number, longitud: number): Promise<void> {
+    this.peticionDireccionMapa?.abort();
+    const peticion = new AbortController();
+    this.peticionDireccionMapa = peticion;
+    const direccionActual = this.form.controls.direccion.value;
+    this.estadoDireccionMapa.set('Buscando una dirección aproximada…');
+    try {
+      if (!await this.esperarTurnoNominatim(peticion.signal)) return;
+      if (this.peticionDireccionMapa !== peticion || !this.puntoActualCoincide(latitud, longitud) ||
+          this.form.controls.direccion.value !== direccionActual) return;
+      const parametros = new URLSearchParams({
+        format: 'jsonv2',
+        lat: latitud.toFixed(7),
+        lon: longitud.toFixed(7),
+        zoom: '18',
+        addressdetails: '1',
+      });
+      const respuesta = await fetch(`https://nominatim.openstreetmap.org/reverse?${parametros}`, {
+        headers: { 'Accept-Language': 'es' },
+        signal: peticion.signal,
+      });
+      if (!respuesta.ok) throw new Error('La dirección no está disponible.');
+      const resultado = await respuesta.json() as { display_name?: string; address?: Record<string, string> };
+      if (peticion.signal.aborted || this.peticionDireccionMapa !== peticion) return;
+      if (!this.puntoActualCoincide(latitud, longitud) ||
+          this.form.controls.direccion.value !== direccionActual) return;
+      const sugerencia = this.direccionDeLugar({
+        place_id: 0,
+        lat: String(latitud),
+        lon: String(longitud),
+        name: '',
+        display_name: resultado.display_name ?? '',
+        address: resultado.address,
+      });
+      if (!sugerencia.trim()) {
+        this.estadoDireccionMapa.set('No encontré una dirección cercana; se conservó la dirección actual.');
+        return;
+      }
+      this.form.controls.direccion.setValue(sugerencia.slice(0, 200));
+      this.form.controls.direccion.markAsDirty();
+      this.estadoDireccionMapa.set('Dirección aproximada actualizada. Revísala antes de guardar.');
+    } catch {
+      if (!peticion.signal.aborted) {
+        this.estadoDireccionMapa.set('No se pudo consultar la dirección cercana; se conservó la dirección actual.');
+      }
+    } finally {
+      if (this.peticionDireccionMapa === peticion) this.peticionDireccionMapa = null;
+    }
+  }
+
+  private puntoActualCoincide(latitud: number, longitud: number): boolean {
+    return Math.abs(Number(this.form.controls.latitud.value) - latitud) <= 0.00000005 &&
+      Math.abs(Number(this.form.controls.longitud.value) - longitud) <= 0.00000005;
   }
 
   protected cambiarBusquedaLugar(valor: string): void {
@@ -336,6 +415,7 @@ export class EventoForm implements OnDestroy {
     this.form.controls.latitud.markAsDirty();
     this.form.controls.longitud.markAsDirty();
     this.actualizarMarcador(latitud, longitud, true);
+    if (!desdeBusqueda) void this.buscarDireccionDelPunto(latitud, longitud);
   }
 
   private actualizarMarcadorDesdeFormulario(): void {
