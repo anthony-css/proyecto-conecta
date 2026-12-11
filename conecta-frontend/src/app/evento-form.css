@@ -84,6 +84,7 @@
 .location-result:hover, .location-result:focus-visible {
   border-color: var(--con-border);
   background: var(--con-bg);
+  color: var(--con-ink);
 }
 .location-result span {
   color: var(--con-muted);

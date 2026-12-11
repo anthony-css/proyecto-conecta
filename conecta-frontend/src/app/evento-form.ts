@@ -227,7 +227,8 @@ export class EventoForm implements OnDestroy {
         q: consulta,
         format: 'jsonv2',
         addressdetails: '1',
-        limit: '5',
+        countrycodes: 'pe',
+        limit: '8',
       });
       const respuesta = await fetch(`https://nominatim.openstreetmap.org/search?${parametros}`, {
         headers: { 'Accept-Language': 'es' },
